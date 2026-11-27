@@ -483,7 +483,7 @@ html.tg-fs .bar{padding-top:10px}
     <h1 id="ttl"></h1>
     <div class="tools">
       <div class="fld"><span>Концепция</span><div class="seg" role="group" aria-label="Концепция">
-        <button data-s="ALL">Все</button><button data-s="NEON">NEON</button><button data-s="OLOV">OLOV</button>
+        <button data-s="ALL">Все</button><button data-s="NEON">NEON</button>
       </div></div>
       <details class="fld cust"><summary>Свои даты</summary><div class="dates"><input class="in" type="date" id="from" aria-label="С даты">–<input class="in" type="date" id="to" aria-label="По дату"></div></details>
       <div class="fld"><div class="seg" id="presets" role="group" aria-label="Период">
@@ -618,11 +618,11 @@ html.tg-fs .bar{padding-top:10px}
 </script>
 <script>
 const NAMES={NEON:'NEON',OLOV:'OLOV',NONE:'Без концепции'};
-const ROUTES=[['/','Обзор','Обзор'],['/staff','Сотрудники','Люди'],['/payroll','Зарплата','Зарплата'],['/danger','Контроль операций','Операции'],['/settings','Настройки','Настройки']];
-const IC={'/payroll':'<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M16 14.5h2"/>','/':'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>','/staff':'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 010 7M18.5 14.5c2 .7 3 2.6 3 5.5"/>','/danger':'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>','/settings':'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
-const TITLES={overview:'Обзор',staff:'Сотрудники',payroll:'Зарплата',danger:'Контроль операций',settings:'Настройки'};
+const ROUTES=[['/','Обзор','Обзор'],['/stock','Склад','Склад'],['/staff','Сотрудники','Люди'],['/payroll','Зарплата','Зарплата'],['/danger','Контроль операций','Операции'],['/settings','Настройки','Настройки']];
+const IC={'/stock':'<path d="M3 9.5L12 4l9 5.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1z"/><path d="M9 21v-7h6v7"/><path d="M3 9.5h18"/>','/payroll':'<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M16 14.5h2"/>','/':'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>','/staff':'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 010 7M18.5 14.5c2 .7 3 2.6 3 5.5"/>','/danger':'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>','/settings':'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
+const TITLES={overview:'Обзор',stock:'Остатки на складах',staff:'Сотрудники',payroll:'Зарплата',danger:'Контроль операций',settings:'Настройки'};
 const ls=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){}};
-let S={px:{photo:'',sig:''},pay:{rates:{},entries:[]},pk:'advance',pt:'shift',pq:'',payErr:'',dn:'ALL',staff:[],danger:[],demo:false,scope:ls('scope')||'ALL',sev:'ALL',ft:'ALL',q:'',br:'ALL',rg:'ALL',oq:'',marks:{},seen:+(ls('seen')||0),over:{}};
+let S={px:{photo:'',sig:''},pay:{rates:{},entries:[]},pk:'advance',pt:'shift',pq:'',payErr:'',dn:'ALL',staff:[],danger:[],demo:false,scope:(ls('scope')==='NEON'?'NEON':'ALL'),stkSel:'ALL',sev:'ALL',ft:'ALL',q:'',br:'ALL',rg:'ALL',oq:'',marks:{},seen:+(ls('seen')||0),over:{}};
 const mk=o=>(S.marks[o.id]||{}).s;
 const isNew=o=>S.seen>0&&Date.parse(o.time)>S.seen&&!mk(o);
 const mkb=o=>mk(o)==='todo'?'<span class="mkb">🔎 разобраться</span>':mk(o)==='ok'?'<span class="mkb">✅ проверено</span>':'';
@@ -671,7 +671,7 @@ function opsTable(l){
   if(!l.length)return '<div class="empty">Тревожных операций за период нет.</div>';
   return `<div class="wrap"><table class="ops"><thead><tr><th>Когда</th><th>Что произошло</th><th>Сотрудник</th><th>Заказ</th><th>Блюдо</th><th class="r">Сумма, сум</th><th class="r">Скидка, сум</th><th>Подтвердил</th></tr></thead><tbody>
   ${l.map(o=>{const d=new Date(o.time);return `<tr class="sv-${o.severity}" data-ord="${esc(o.order)}" data-od="${esc(String(o.time).slice(0,10))}" data-dp="${esc(o.dept)}" data-oreg="${esc(o.reg||'')}" data-ocs="${esc(o.cashier||'')}" data-oid="${esc(o.id||'')}" data-odish="${esc(o.dish||'')}" data-ot="${esc(o.time)}"><td>${dt(d)}<span class="sub">${tm(d)}</span></td><td>${isNew(o)?'<i class="nw" title="Новое"></i>':''}<span class="tag ${o.severity}">${esc(o.type)}</span>${o.discount>0&&o.discountName?`<span class="dn">🏷 ${esc(o.discountName)}</span>`:''}<span class="loc">${esc([o.dept||NAMES[o.c],o.reg&&(/касс/i.test(o.reg)?'':'касса ')+o.reg].filter(Boolean).join(' · '))}</span>${mkb(o)}</td><td>${who(o)}</td>
-  <td>№${esc(o.order)}${o.table?`<span class="sub">стол ${esc(o.table)}</span>`:''}</td><td>${o.dish?esc(o.dish)+(o.qty>1?' ×'+o.qty:''):'—'}</td><td class="r">${num(o.sum)}</td>
+  <td>№${esc(o.order)}${o.table?`<span class="sub">стол ${esc(o.table)}</span>`:''}</td><td>${o.dish?esc(o.dish)+(o.qty>1?' ×'+o.qty:''):'—'}${o.stock!=null?`<span class="sub">🏬 ${esc(o.floor||'')} · остаток ${fmtQty(o.stock)}</span>`:''}</td><td class="r">${num(o.sum)}</td>
   <td class="r">${o.discount>0?num(o.discount)+(o.pct?`<span class="sub">${o.pct}%</span>`:''):'—'}</td><td>${esc(o.auth)||'—'}</td></tr>`}).join('')}</tbody></table></div>`;
 }
 
@@ -761,12 +761,41 @@ function pDanger(){
   <button class="btn" id="csv" style="margin-top:6px">Скачать CSV</button>`;
 }
 
+/* ===== ОСТАТКИ НА СКЛАДАХ: iiko отдаёт остаток по каждому складу и товару ===== */
+const fmtQty=n=>{const r=Math.round(n*1000)/1000;return String(r).replace('.',',')};
+const fmtStamp=s=>{const m=String(s||'').match(/(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/);return m?m[3]+'.'+m[2]+' '+m[4]+':'+m[5]:String(s||'')};
+async function loadStock(){S.stkl=1;S.stkErr='';try{S.stock=await api('GET','/api/stock')}catch(e){S.stock=null;S.stkErr=e.message}S.stkl=0;if(route()[0]==='stock')render()}
+function pStock(){
+  const st=S.stock;
+  if(st===undefined)return '<p class="tgm">Загружаю остатки со складов iiko…</p>';
+  if(st===null)return `<div class="tgb"><p class="tgm err">${esc(S.stkErr||'Сервер не отвечает. Проверьте, что server.js обновлён и перезапущен.')}</p><button class="btn" id="stkre">Повторить</button></div>`;
+  if(!st.stores||!st.stores.length)return `<p class="tgm">iiko вернул пустой список остатков: на складах нет товара или отчёт недоступен.</p><button class="btn" id="stkre" style="margin-top:10px">Обновить</button>`;
+  const q=(S.stq||'').trim().toLowerCase().replace(/ё/g,'е');
+  const hit=s=>!q||String(s).toLowerCase().replace(/ё/g,'е').includes(q);
+  const CAP=300,sel=S.stkSel||'ALL',short=n=>String(n).replace(/\s*Основной склад.*/i,'');
+  const stores=(st.stores||[]).filter(s=>sel==='ALL'||s.name===sel).map(s=>{const byStore=!q||hit(s.name);const items=(q&&!byStore)?s.items.filter(i=>hit(i.n)):s.items;
+    return {name:s.name,items,total:items.reduce((x,i)=>x+i.s,0)}}).filter(s=>s.items.length);
+  const nAll=stores.reduce((t,s)=>t+s.items.length,0);
+  return `<div class="stats two2">
+    <div class="st"><b>${stores.length}</b><span>Складов${q?' (найдено)':''}</span><em>${nAll} строк · ${money(stores.reduce((t,s)=>t+s.total,0))}</em></div>
+    <button class="st" id="stkre"><b>${nAll}</b><span>Позиций${q?' (найдено)':''}</span><em>обновить остатки</em></button></div>
+  <div class="seg ftc" id="stkbrs" role="group" aria-label="Склад" style="margin-top:14px">
+    <button data-stk="ALL" aria-pressed="${sel==='ALL'}">Все</button>
+    ${(st.stores||[]).map(s=>`<button data-stk="${esc(s.name)}" aria-pressed="${sel===s.name}">${esc(short(s.name))}</button>`).join('')}</div>
+  <div class="pysrch"><input class="in" id="stq" type="search" placeholder="Найти товар или склад" value="${esc(S.stq||'')}" aria-label="Найти товар или склад" autocomplete="off" enterkeyhint="search"></div>
+  <p class="tgm">Данные iiko на ${esc(fmtStamp(st.at))}. Остаток — количество, сумма — по учётной цене.</p>
+  ${stores.length?stores.map(s=>`<h3 class="tgh">${esc(s.name)}<small style="font-weight:400;color:var(--mu)">${s.items.length} поз. · ${money(s.total)}</small></h3>
+    <div class="wrap"><table class="stf"><thead><tr><th>Товар</th><th class="r">Остаток</th><th class="r">Сумма, сум</th></tr></thead><tbody>
+    ${s.items.slice(0,CAP).map(i=>`<tr><td>${esc(i.n)}</td><td class="r">${fmtQty(i.a)}</td><td class="r">${num(i.s)}</td></tr>`).join('')}
+    ${s.items.length>CAP?`<tr><td>…и ещё ${s.items.length-CAP}</td><td class="r">—</td><td class="r">—</td></tr>`:''}</tbody></table></div>`).join(''):'<div class="empty">Ничего не найдено по запросу.</div>'}`;
+}
+
 const api=async(m,u,b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
 async function loadTg(){S.tgl=1;try{S.tg=await api('GET','/api/telegram')}catch(e){S.tg=null}S.tgl=0;if(route()[0]==='settings')render()}
 async function tgDo(m,u,b,ok){try{S.tg=await api(m,u,b);S.tgm=ok?{t:ok}:null}catch(e){S.tgm={t:e.message,e:1}}render()}
 function tgBlock(){
   const t=S.tg,m=S.tgm?`<p class="tgm${S.tgm.e?' err':''}">${esc(S.tgm.t)}</p>`:'';
-  const head='<span>Telegram-уведомления<small>Опасные операции приходят в бота всем, кто нажал Start</small></span>';
+  const head='<span>Telegram-уведомления<small>Опасные операции и продажи напитков/снеков приходят в бота всем, кто нажал Start</small></span>';
   if(t===undefined)return head+'<div class="tgb tgm">Загружаю…</div>';
   if(t===null)return head+'<div class="tgb"><p class="tgm err">Сервер не отвечает. Проверьте, что server.js запущен и обновлён до новой версии.</p><button class="btn" id="tgre">Повторить</button></div>';
   if(!t.connected)return head+`<div class="tgb"><ol class="tgs"><li>В Telegram откройте <b>@BotFather</b> и отправьте <code>/newbot</code>.</li><li>Скопируйте токен бота и вставьте сюда.</li><li>Откройте своего бота и нажмите <b>Start</b>: чат указывать не нужно.</li></ol>
@@ -1049,7 +1078,7 @@ function exportPayCsv(){
 function route(){
   const p=location.pathname.replace(/\/+$/,'')||'/',m=p.match(/^\/staff\/(.+)$/);
   if(m)return ['profile',decodeURIComponent(m[1])];
-  return [({'/staff':'staff','/payroll':'payroll','/danger':'danger','/settings':'settings'})[p]||'overview'];
+  return [({'/stock':'stock','/staff':'staff','/payroll':'payroll','/danger':'danger','/settings':'settings'})[p]||'overview'];
 }
 const skb=(w,h=10)=>`<span class="skb" style="width:${w}%;height:${h}px"></span>`;
 const skRows=n=>Array.from({length:n},(_,i)=>`<div class="skr"><i class="skc"></i><div class="skm">${skb(28+(i*17)%32,12)}${skb(14+(i*11)%22,8)}</div>${skb(9,12)}</div>`).join('');
@@ -1061,17 +1090,18 @@ function skel(r){
   if(r==='staff')return `<div class="skin skb" style="width:260px;max-width:100%;margin-top:22px"></div><div class="sk" style="margin-top:12px"><i class="sp" aria-hidden="true"></i>${skRows(7)}</div>`;
   if(r==='danger')return `${skChips(5)}<div class="skin skb" style="width:100%"></div><div class="two" style="margin-top:14px">${skTable(7)}<div class="sk pad"><i class="sp" aria-hidden="true"></i>${[0,1,2,3,4].map(i=>`<div style="margin-top:${i?16:0}px">${skb(40+(i*9)%30,12)}${skb(80-i*12,6)}</div>`).join('')}</div></div>`;
   if(r==='profile')return `<div class="stats">${skStat()}${skStat()}${skStat()}</div>${h2}${skTable(5)}`;
+  if(r==='stock')return `<div class="stats two2">${skStat()}${skStat()}</div><div class="skin skb" style="width:100%"></div>${h2}${skTable(6)}`;
   return `<div class="stats two2">${skStat()}${skStat()}</div>${skChips(3)}<div class="sk pad" style="margin-top:14px"><i class="sp" aria-hidden="true"></i>${skb(24,12)}${[0,1,2].map(i=>`<div style="margin-top:16px">${skb(100,14)}</div>`).join('')}</div>${h2}${skTable(5)}`;
 }
 function render(){
   const [r,id]=route(),hi=S.danger.filter(o=>o.severity==='high'&&mk(o)!=='ok').length;
   $('#nav').innerHTML=ROUTES.map(([h,t,sh])=>{
-    const cur=h==='/'?r==='overview':h==='/staff'?(r==='staff'||r==='profile'):h==='/danger'?r==='danger':h==='/payroll'?r==='payroll':r==='settings';
+    const cur=h==='/'?r==='overview':h==='/stock'?r==='stock':h==='/staff'?(r==='staff'||r==='profile'):h==='/danger'?r==='danger':h==='/payroll'?r==='payroll':r==='settings';
     return `<a href="${h}" data-l ${cur?'aria-current="page"':''}><span class="ni"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[h]}</svg><span class="lf">${t}</span><span class="ls">${sh}</span></span>${h==='/danger'&&hi?`<span class="nb">${hi}</span>`:''}</a>`}).join('');
   document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===S.scope));
   document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',S.preset===+b.dataset.p));
   drawBranches();
-  const pages={overview:pOverview,staff:pStaff,payroll:pPayroll,profile:()=>pProfile(id),danger:pDanger,settings:pSettings};
+  const pages={overview:pOverview,stock:pStock,staff:pStaff,payroll:pPayroll,profile:()=>pProfile(id),danger:pDanger,settings:pSettings};
   $('#view').innerHTML=(S.loading&&r!=='settings')?skel(r):pages[r]();
   $('#view').setAttribute('aria-busy',S.loading?'true':'false');
   const pr=r==='profile'?S.staff.find(p=>p.id===id):null;
@@ -1080,6 +1110,7 @@ function render(){
   $('#src').textContent=S.demo?'демо-данные':'iiko';
     cardify();
   if(r==='settings'){if(S.tg===undefined&&!S.tgl)loadTg();if(S.tg&&S.tg.connected)$('#tgsev').value=S.tg.severity}
+  if(r==='stock'&&S.stock===undefined&&!S.stkl)loadStock();
 }
 function branches(){
   const set=new Set();S.staff.forEach(p=>p.shifts.forEach(s=>s.dept&&set.add(s.dept)));S.danger.forEach(o=>o.dept&&set.add(o.dept));
@@ -1165,8 +1196,13 @@ function demo(){
     return {id:'d'+i,name:n[0],role:n[1],shifts:shifts.length?shifts:[{from:new Date(Date.now()-864e5).toISOString(),to:new Date().toISOString(),dept}]}});
   const types=[['Удалённый заказ','high'],['Удаление со списанием','high'],['Удаление без списания','high'],['Сторно','high'],['Скидка от 30%','mid'],['Удаление','low']];
   S.danger=Array.from({length:14},(_,i)=>{const p=names[Math.floor(rnd()*names.length)],t=types[Math.floor(rnd()*types.length)],sum=(50+Math.floor(rnd()*400))*1000;
-    return {id:'demo'+i,time:new Date(Date.now()-rnd()*10*864e5).toISOString(),order:1000+i*7,table:String(1+Math.floor(rnd()*20)),dish:['Лимонад','Бургер','Кофе','Паста'][Math.floor(rnd()*4)],qty:1,reg:String(1+Math.floor(rnd()*3)),cashier:p[0],auth:'Администратор',dept:'',sum,discount:t[1]==='mid'?sum*.35:0,type:t[0],severity:t[1]}})
+    return {id:'demo'+i,time:new Date(Date.now()-rnd()*10*864e5).toISOString(),order:1000+i*7,table:String(1+Math.floor(rnd()*20)),dish:['Лимонад','Бургер','Кофе','Паста'][Math.floor(rnd()*4)],qty:1,reg:String(1+Math.floor(rnd()*3)),cashier:p[0],auth:'Администратор',dept:'',sum,discount:t[1]==='mid'?sum*.35:0,type:t[0],severity:t[1],stock:Math.floor(rnd()*40),floor:['Neon 1 Основной склад','Neon 2 Основной склад','Neon 3 Основной склад'][Math.floor(rnd()*3)]}})
     .sort((a,b)=>b.time.localeCompare(a.time));
+  S.stock={at:new Date().toISOString().slice(0,19),count:8,total:1265000,stores:[
+    {name:'Neon 1 Основной склад',items:[{n:'Лимонад',a:24,s:144000},{n:'Redbull 0.25',a:9,s:225000},{n:'Coca-Cola баночная',a:12,s:60000}]},
+    {name:'Neon 2 Основной склад',items:[{n:'Snickers Super',a:3,s:450000},{n:'lay`s M',a:7,s:105000}]},
+    {name:'Neon 3 Основной склад',items:[{n:'Fanta баночный',a:40,s:80000},{n:'18+ 0,5',a:15,s:90000}]}]};
+  S.stkErr='';
   S.lid=(S.lid||0)+1;S.inflight=false;S.loading=false;$('#reload').classList.remove('spin');S.demo=true;setStatus('Показаны демо-данные, не из iiko');render();
 }
 
@@ -1199,6 +1235,8 @@ document.addEventListener('click',e=>{
   const br=e.target.closest('[data-br]');if(br){S.br=br.dataset.br;render();return}
   const s=e.target.closest('[data-s]');if(s){S.scope=s.dataset.s;ls('scope',S.scope);render();return}
   const th=e.target.closest('[data-th]');if(th){setTheme(th.dataset.th);render();return}
+  const stk=e.target.closest('[data-stk]');if(stk){S.stkSel=stk.dataset.stk;render();return}
+  if(e.target.closest('#stkre')){loadStock();return}
   if(e.target.id==='tgre'){S.tg=undefined;render();return}
   if(e.target.id==='tgon'){const v=$('#tgtok').value.trim();if(!v){S.tgm={t:'Вставьте токен от @BotFather.',e:1};render();return}tgDo('POST','/api/telegram',{token:v},'Бот подключён. Откройте его в Telegram и нажмите Start.');return}
   if(e.target.id==='tgtest'){tgDo('POST','/api/telegram/test',{},'Тест отправлен всем подписчикам.');return}
@@ -1207,7 +1245,7 @@ document.addEventListener('click',e=>{
   const d=e.target.closest('[data-tgdel]');if(d){tgDo('DELETE','/api/telegram/subs/'+encodeURIComponent(d.dataset.tgdel),null,'Подписчик удалён.');return}
   if(e.target.id==='csv'){exportCsv();return}
   if(e.target.id==='rc'){S.over={};ls('concepts','{}');render()}
-  if(e.target.id==='dm'){S.demo?load():demo()}
+  if(e.target.id==='dm'){S.stock=undefined;S.stkErr='';S.demo?load():demo()}
 });
 document.addEventListener('change',e=>{
   const a=e.target.dataset.assign;
@@ -1218,14 +1256,14 @@ document.addEventListener('change',e=>{
   else if(e.target.id==='from'||e.target.id==='to'){S.preset=null;S.demo?demo():load()}
 });
 document.addEventListener('input',e=>{
-  const id=e.target.id;if(id!=='q'&&id!=='oq'&&id!=='pq')return;S[id]=e.target.value;render();
+  const id=e.target.id;if(id!=='q'&&id!=='oq'&&id!=='pq'&&id!=='stq')return;S[id]=e.target.value;render();
   const i=$('#'+id);i.focus();i.setSelectionRange(i.value.length,i.value.length);
 });
 const saveSeen=()=>ls('seen',Date.now());addEventListener('pagehide',saveSeen);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSeen()});
 setInterval(()=>{if(!S.demo&&!document.hidden&&$('#sheet').hidden&&!/INPUT|SELECT/.test(document.activeElement.tagName))load(true)},12e4);
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tgtok')$('#tgon').click()});
 setInterval(()=>{if(route()[0]==='settings'&&S.tg&&S.tg.connected&&!S.tgl)loadTg()},10000);
-$('#reload').onclick=()=>S.demo?demo():load();
+$('#reload').onclick=()=>{S.demo?demo():load();if(!S.demo&&route()[0]==='stock')loadStock()};
 function setPreset(p){
   const t=new Date(),f=new Date();
   if(p===1){t.setDate(t.getDate()-1);f.setDate(f.getDate()-1)}else if(p>1)f.setDate(f.getDate()-(p-1));

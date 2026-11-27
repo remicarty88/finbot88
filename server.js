@@ -97,7 +97,7 @@ const promoOf = (dish, time, ratio, dname) => {
   return PROMOS.find(p => p.re.test(dish) && h >= p.from && h < p.to && ratio >= p.min && ratio <= p.max);
 };
 const opKey = o => [o.time, o.order, o.type, o.dish, o.qty, o.sum, o.kd].join('|');
-async function danger(q) {
+async function danger(q, withSales) {
   let rows, tier = 0, err;
   for (; tier < TIERS.length; tier++) {
     try { rows = await olap(q, TIERS[tier]); break; } catch (e) { err = e; if (!/^409/.test(e.message)) throw e; }
@@ -127,6 +127,27 @@ async function danger(q) {
   });
   ops.sort((a, b) => String(b.time).localeCompare(String(a.time)));
   ops.forEach(o => { o.id = opKey(o); });
+  // к операции/продаже подклеиваем остаток товара на складах её филиала: «этаж · остаток»
+  let stk = null;
+  if (ops.length || withSales) try { stk = await stockData(); } catch (e) { console.error('stock → операции:', e.message); }
+  if (stk) ops.forEach(o => { const hit = stk.index[o.dept] && stk.index[o.dept][norm(o.dish || '')]; if (hit) { o.stock = hit.a; o.floor = hit.stores.join(', '); } });
+  // продажи напитков/снеков (то, что лежит на основных складах) — для уведомлений о продажах
+  const sales = [];
+  if (withSales && stk) rows.forEach(r => {
+    if (r.DeletedWithWriteoff && r.DeletedWithWriteoff !== 'NOT_DELETED') return;   // удалённые позиции — не продажа
+    if (r.Storned === true || /^true$/i.test(r.Storned)) return;                   // сторно
+    if (r.OrderDeleted === 'DELETED') return;                                      // удалённый заказ
+    const sum = +r.DishSumInt || 0, qty = +r.DishAmountInt || 0;
+    if (sum <= 0 || qty <= 0) return;
+    const dish = r.DishName || '', dept = r.Department || '';
+    const hit = stk.index[dept] && stk.index[dept][norm(dish)];
+    if (!hit) return;                                                              // только позиции с основных складов (напитки/снеки)
+    sales.push({ time: r.OpenTime, order: r.OrderNum, table: r.TableNum || '', dish, qty, reg: r[CASH] || '',
+      cashier: r.Cashier || '—', auth: '', dept, sum, discount: 0, kd: 0, type: 'Продажа', severity: 'sale',
+      stock: hit.a, floor: hit.stores.join(', ') });
+  });
+  sales.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  sales.forEach(o => { o.id = opKey(o); });
   const lack = [];
   if (!f.includes(PRINT)) lack.push('нет времени печати блюда: неотпечатанные удаления не отличить от настоящих');
   if (!f.includes(CASH)) lack.push('нет номера кассы: фильтр по кассам недоступен');
@@ -138,7 +159,7 @@ async function danger(q) {
   const dr = rows.filter(r => (+r.DishSumInt || 0) - (+r.DishDiscountSumInt || 0) > 0), discBy = {};
   dr.forEach(r => { const k = (r.AuthUser || r.Cashier || '—') + (r.AuthUser && r.Cashier && r.AuthUser !== r.Cashier ? ' (касса: ' + r.Cashier + ')' : ''); discBy[k] = (discBy[k] || 0) + 1; });
   const stats = { tier, rows: rows.length, latest: mx(rows.map(r => String(r.OpenTime || ''))), days: dayK, disc: dr.length, discLatest: mx(dr.map(r => String(r.OpenTime || ''))), discBy, from: q.get ? q.get('from') : '', to: q.get ? q.get('to') : '' };
-  return { ops, note, stats, ...(q.get && q.get('debug') ? { used: f, sample: rows.filter(r => r.DeletedWithWriteoff && r.DeletedWithWriteoff !== 'NOT_DELETED').slice(0, 15) } : {}) };
+  return { ops, note, stats, ...(withSales ? { sales } : {}), ...(q.get && q.get('debug') ? { used: f, sample: rows.filter(r => r.DeletedWithWriteoff && r.DeletedWithWriteoff !== 'NOT_DELETED').slice(0, 15) } : {}) };
 }
 
 // состав заказа: что пробили, помимо удалённого блюда
@@ -186,6 +207,95 @@ async function order(q) {
   return { lines, total: lines.filter(l => l.state === 'ok').reduce((t, l) => t + l.sum - l.disc, 0) };
 }
 
+// ───── Остатки на складах: iiko отдаёт остаток по каждому складу и товару ─────
+// Справочники (склады, подразделения, товары) меняются редко — кэшируем на 10 минут.
+const p2 = n => String(n).padStart(2, '0');
+const stamp = (d = new Date()) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+const pick = (xml, tags) => { for (const t of tags) { const r = rows(xml, t); if (r.length) return r; } return []; };
+const catGet = async (...paths) => { for (const p of paths) { try { const t = await api(p); if (t && t.trim()) return t; } catch (e) {} } return ''; };
+let catCache = null, prodCache = null;
+async function catalogs() {
+  if (catCache && Date.now() - catCache.at < 6e5) return catCache;
+  const [st, dp] = await Promise.all([
+    catGet('/resto/api/corporation/stores?revisionFrom=-1&includeDeleted=true', '/resto/api/corporation/stores?revisionFrom=-1'),
+    catGet('/resto/api/corporation/departments?revisionFrom=-1', '/resto/api/corporation/departments/?revisionFrom=-1')]);
+  const items = {};
+  const add = o => { if (o.id) items[o.id] = { name: o.name || o.code || o.id, parent: o.parentId || '', type: String(o.type || '').toUpperCase() }; };
+  pick(st, ['corporateItemDto', 'item', 'store']).forEach(add);
+  pick(dp, ['corporateItemDto', 'item', 'department']).forEach(add);
+  catCache = { at: Date.now(), items };
+  return catCache;
+}
+async function productNames() {
+  if (prodCache && Date.now() - prodCache.at < 6e5) return prodCache.map;
+  const map = {};
+  try {
+    const arr = JSON.parse(await api('/resto/api/v2/entities/products/list'));
+    (Array.isArray(arr) ? arr : []).forEach(p => { if (p && p.id) map[p.id] = p.name || p.code || p.id; });
+  } catch (e) { console.error('products:', e.message); }
+  prodCache = { at: Date.now(), map };
+  return map;
+}
+// склад → подразделение (филиал): поднимаемся по parentId до узла-подразделения
+const deptOf = (items, id) => { let x = items[id], n = 0; while (x && n++ < 10) { if (/DEPARTMENT|SALEPOINT|CENTRALOFFICE/.test(x.type)) return x.name; x = items[x.parent]; } return ''; };
+// нормализация названия товара: «Лёд» = «лед», «Coca-Cola» = «coca cola» — чтобы сопоставить продажу и остаток
+const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// остаток показываем компактно: до 3 знаков после запятой, с запятой как в iiko
+const fqty = x => String(Math.round((+x || 0) * 1000) / 1000).replace('.', ',');
+// какие склады учитывать в остатках при продаже (названия как в iiko, через запятую); пусто = все склады
+const STOCK_STORES = (process.env.STOCK_STORES || 'Neon 1 Основной склад,Neon 2 Основной склад,Neon 3 Основной склад')
+  .split(',').map(s => norm(s)).filter(Boolean);
+const inStockStores = name => !STOCK_STORES.length || STOCK_STORES.includes(norm(name));
+const storeOrder = name => { const i = STOCK_STORES.indexOf(norm(name)); return i < 0 ? 99 : i; };
+async function fetchStock(at) {
+  const [{ items }, names] = await Promise.all([catalogs(), productNames()]);
+  const text = await api('/resto/api/v2/reports/balance/stores?timestamp=' + encodeURIComponent(at));
+  let raw = null; try { raw = JSON.parse(text); } catch (e) {}
+  if (!Array.isArray(raw)) raw = pick(text, ['item', 'balanceStore', 'balanceStoreDto']);
+  if (!Array.isArray(raw)) throw new Error('iiko ответил неожиданно: ' + String(text).slice(0, 160));
+  const stores = {}, index = {};
+  raw.forEach(r => {
+    const sid = r.store || r.Store, pid = r.product || r.Product;
+    const amount = +(r.amount != null ? r.amount : r.Amount) || 0, sum = +(r.sum != null ? r.sum : r.Sum) || 0;
+    if (!sid || (amount === 0 && sum === 0)) return;   // пустые позиции в отчёт не тащим
+    const dept = deptOf(items, sid) || 'Без филиала';
+    const store = String((items[sid] && items[sid].name) || sid).trim(), prod = names[pid] || pid;
+    // один и тот же склад iiko может встретиться в справочнике несколько раз — сливаем по названию
+    const sk = norm(store) || sid;
+    const S2 = stores[sk] || (stores[sk] = { name: store, items: [], total: 0 });
+    S2.items.push({ n: prod, a: amount, s: sum }); S2.total += sum;                  // n — товар, a — остаток, s — сумма
+    // в остатках при продаже учитываем только «основные» склады (STOCK_STORES) — их и показываем у блюда
+    if (inStockStores(store)) {
+      const D = index[dept] || (index[dept] = {}), I = D[norm(prod)];
+      if (I) { I.a += amount; if (!I.stores.includes(store)) { I.stores.push(store); I.stores.sort((a, b) => storeOrder(a) - storeOrder(b)); } }
+      else D[norm(prod)] = { a: amount, stores: [store] };
+    }
+  });
+  // на страницу «Склад» отдаём только напитки/снеки — склады из STOCK_STORES (Neon 1/2/3 Основной склад)
+  const list = Object.values(stores).filter(s => inStockStores(s.name))
+    .map(s => { s.items.sort((a, b) => b.a - a.a || b.s - a.s); return s; })
+    .sort((a, b) => storeOrder(a.name) - storeOrder(b.name) || a.name.localeCompare(b.name, 'ru', { numeric: true }));
+  return {
+    at, index, stores: list,
+    count: list.reduce((t, s) => t + s.items.length, 0),
+    total: list.reduce((t, s) => t + s.total, 0)
+  };
+}
+// отчёт по остаткам тянем не чаще раза в минуту: он тяжёлый, а операции спрашивают его постоянно
+let stockCache = null;
+async function stockData(at) {
+  if (!at && stockCache && Date.now() - stockCache.cachedAt < 6e4) return stockCache;
+  const d = await fetchStock(at || stamp());
+  d.cachedAt = Date.now();
+  if (!at) stockCache = d;
+  return d;
+}
+async function stock(q) {
+  const at = (q.get && q.get('at')) || '';
+  const d = await stockData(at);
+  return { at: d.at, count: d.count, total: d.total, stores: d.stores };
+}
+
 // ───── Telegram: бот подключается в «Настройках» по токену, подписка через /start ─────
 // Переменные нужны только для первого запуска (дальше всё хранится в tg.json): TG_TOKEN, TG_CHAT, TG_SEVERITY=high,mid
 // Прочее: TG_POLL_MIN=2 (как часто проверять iiko), STATE_DIR (где хранить файлы)
@@ -231,12 +341,14 @@ const card = o => [
   where(o) && `🏪 ${esc(where(o))}`,
   `🧾 Заказ №${esc(o.order)}${o.table ? ' · стол ' + esc(o.table) : ''}`,
   o.dish ? `🍽 ${esc(o.dish)}${o.qty > 1 ? ' ×' + o.qty : ''} — <b>${money(o.sum)} сум</b>` : `💰 ${money(o.sum)} сум`,
+  o.stock != null && `🏬 ${esc(o.floor)} · остаток ${fqty(o.stock)}`,
   o.discount > 0 && `🏷 <b>${esc(o.discountName || 'Скидка')}</b> · −${money(o.discount)} сум${o.pct ? ' (' + o.pct + '%)' : ''}`,
   `👤 ${esc(o.cashier)}${o.auth && o.auth !== o.cashier ? ' · подтвердил ' + esc(o.auth) : ''}`,
   `🕐 ${when(o.time)}`
 ].filter(Boolean).join('\n');
 const fmt = o => `${ICON[o.severity] || '⚪'} <b>${esc(o.type)}</b>\n${LINE}\n${card(o)}`;
 const fmtMark = (o, st) => `${st === 'ok' ? '✅ <b>Проверено</b>' : '🔎 <b>Нужно разобраться</b>'} · ${esc(o.type)}\n${LINE}\n${card(o)}`;
+const fmtSale = o => `🛒 <b>${esc(o.type)}</b>\n${LINE}\n${card(o)}`;
 
 // Приём /start и /stop: кто нажал Start, тот получает уведомления
 let tgGen = 0;
@@ -251,7 +363,7 @@ async function tgUpdates(my) {
         const id = String(m.chat.id), t = (m.text || '').trim();
         if (/^\/start/.test(t)) {
           if (!tg.subs.some(s => s.id === id)) tg.subs.push({ id, name: [m.from.first_name, m.from.last_name].filter(Boolean).join(' '), username: m.from.username || '' });
-          saveTg(); await tgSend(id, 'Готово. Сюда будут приходить опасные операции. Отписаться: /stop');
+          saveTg(); await tgSend(id, 'Готово. Сюда будут приходить опасные операции и продажи напитков/снеков. Отписаться: /stop');
         } else if (/^\/stop/.test(t)) {
           tg.subs = tg.subs.filter(s => s.id !== id); saveTg(); await tgSend(id, 'Вы отписались. Чтобы вернуться, нажмите /start');
         }
@@ -288,15 +400,17 @@ async function pollTg() {
   try {
     // окно в 2 дня назад, чтобы не потерять операции из-за часовых поясов; дубли отсекает sent
     const q = new URLSearchParams({ from: day(new Date(Date.now() - 2 * 864e5)) });
-    const { ops } = await danger(q);
-    const all = ops.map(o => [o, opKey(o)]).reverse();   // старые → новые
-    const list = all.filter(([o]) => tg.sev.includes(o.severity));
-    if (!sent) { sent = new Set(all.map(x => x[1])); save(); console.log('TG: базовая линия, пропущено ' + sent.size + ' старых операций'); return; }
-    if (tg.subs.length) for (const [o, k] of list) {
+    const { ops, sales } = await danger(q, true);
+    // опасные операции — по уровню важности; продажи напитков/снеков — всегда
+    const all = [...ops.map(o => [o, opKey(o), fmt(o), o.severity]), ...(sales || []).map(o => [o, o.id, fmtSale(o), 'sale'])]
+      .sort((a, b) => String(a[0].time).localeCompare(String(b[0].time)));   // старые → новые
+    const list = all.filter(([, , , sev]) => sev === 'sale' || tg.sev.includes(sev));
+    if (!sent) { sent = new Set(all.map(x => x[1])); save(); console.log('TG: базовая линия, пропущено ' + sent.size + ' старых сообщений'); return; }
+    if (tg.subs.length) for (const [o, k, text] of list) {
       if (sent.has(k)) continue;
-      const text = fmt(o); let ok = 0;
+      let ok = 0;
       for (const s of [...tg.subs]) { if (await tgSend(s.id, text)) ok++; await sleep(60); }
-      if (!ok) throw new Error('операцию не получил ни один подписчик, повтор в следующем цикле');
+      if (!ok) throw new Error('сообщение не получил ни один подписчик, повтор в следующем цикле');
       sent.add(k); save();
       await sleep(1100);                                              // лимит Telegram ~1 сообщ/сек в один чат
     }
@@ -443,6 +557,7 @@ http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/api/') && !authed(req)) return send(401, 'application/json', JSON.stringify({ error: 'auth' }));
     if (u.pathname === '/api/staff') return send(200, 'application/json', JSON.stringify(await staff(u.searchParams)));
     if (u.pathname === '/api/order') return send(200, 'application/json', JSON.stringify(await order(u.searchParams)));
+    if (u.pathname === '/api/stock') return send(200, 'application/json', JSON.stringify(await stock(u.searchParams)));
     if (u.pathname === '/api/mark' && req.method === 'POST') {
       const b = await readBody(req), id = String(b.id || '').slice(0, 400), st = b.s === 'ok' || b.s === 'todo' ? b.s : '';
       if (!id) throw new Error('Нет id операции');
