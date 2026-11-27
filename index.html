@@ -105,6 +105,17 @@ td small{color:var(--mu);margin-left:8px}
 .tgl{margin:0 0 14px}.tgl a{color:var(--neon);text-decoration:underline}.tgh{font:600 14px Onest,sans-serif;margin:22px 0 4px}
 .tgsub{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--ln)}.tgsub small{display:inline;margin-left:8px}
 .tgm{margin:12px 0 0;color:var(--mu)}.tgm.err{color:var(--risk)}
+.ivs{font-size:12px;margin-top:3px}.ivs.on{color:var(--on)}.ivs.warn{color:var(--warn)}.ivs.risk{color:var(--risk)}
+.ivdrop{border:1px dashed var(--ln);border-radius:12px;padding:20px;text-align:center;color:var(--mu)}
+.ivdv{margin-top:12px;max-height:220px;overflow:auto;border:1px solid var(--ln);border-radius:10px}
+.ivc{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.ivch{font-size:11px;line-height:1.4;padding:2px 8px;border-radius:99px;border:1px solid var(--ln);background:var(--sf2);color:var(--mu);cursor:pointer;text-align:left}
+.ivch:hover{border-color:var(--neon);color:var(--tx)}
+.ivl{margin-top:14px}
+.ivlbar{height:6px;border-radius:99px;background:var(--sf2);overflow:hidden}
+.ivlbar i{display:block;height:100%;width:6%;background:var(--neon);transition:width .5s ease}
+.ivtxt{margin-top:12px;width:100%;min-height:96px;resize:vertical;font:inherit;line-height:1.5}
+.ivbtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 @media(max-width:860px){
 .app{grid-template-columns:1fr}
 aside{position:fixed;inset:auto 0 0 0;height:auto;flex-direction:row;padding:6px;z-index:9;border:0;border-top:1px solid var(--ln)}
@@ -618,11 +629,11 @@ html.tg-fs .bar{padding-top:10px}
 </script>
 <script>
 const NAMES={NEON:'NEON',OLOV:'OLOV',NONE:'Без концепции'};
-const ROUTES=[['/','Обзор','Обзор'],['/stock','Склад','Склад'],['/staff','Сотрудники','Люди'],['/payroll','Зарплата','Зарплата'],['/danger','Контроль операций','Операции'],['/settings','Настройки','Настройки']];
-const IC={'/stock':'<path d="M3 9.5L12 4l9 5.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1z"/><path d="M9 21v-7h6v7"/><path d="M3 9.5h18"/>','/payroll':'<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M16 14.5h2"/>','/':'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>','/staff':'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 010 7M18.5 14.5c2 .7 3 2.6 3 5.5"/>','/danger':'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>','/settings':'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
-const TITLES={overview:'Обзор',stock:'Остатки на складах',staff:'Сотрудники',payroll:'Зарплата',danger:'Контроль операций',settings:'Настройки'};
+const ROUTES=[['/','Обзор','Обзор'],['/stock','Склад','Склад'],['/invoice','Приход накладной','Приход'],['/staff','Сотрудники','Люди'],['/payroll','Зарплата','Зарплата'],['/danger','Контроль операций','Операции'],['/settings','Настройки','Настройки']];
+const IC={'/stock':'<path d="M3 9.5L12 4l9 5.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1z"/><path d="M9 21v-7h6v7"/><path d="M3 9.5h18"/>','/payroll':'<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M16 14.5h2"/>','/':'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>','/staff':'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 010 7M18.5 14.5c2 .7 3 2.6 3 5.5"/>','/danger':'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>','/invoice':'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>','/settings':'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
+const TITLES={overview:'Обзор',stock:'Остатки на складах',invoice:'Приход накладной',staff:'Сотрудники',payroll:'Зарплата',danger:'Контроль операций',settings:'Настройки'};
 const ls=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){}};
-let S={px:{photo:'',sig:''},pay:{rates:{},entries:[]},pk:'advance',pt:'shift',pq:'',payErr:'',dn:'ALL',staff:[],danger:[],demo:false,scope:(ls('scope')==='NEON'?'NEON':'ALL'),stkSel:'ALL',sev:'ALL',ft:'ALL',q:'',br:'ALL',rg:'ALL',oq:'',marks:{},seen:+(ls('seen')||0),over:{}};
+let S={px:{photo:'',sig:''},pay:{rates:{},entries:[]},pk:'advance',pt:'shift',pq:'',payErr:'',dn:'ALL',staff:[],danger:[],demo:false,scope:(ls('scope')==='NEON'?'NEON':'ALL'),stkSel:'ALL',sev:'ALL',ft:'ALL',q:'',br:'ALL',rg:'ALL',oq:'',marks:{},seen:+(ls('seen')||0),over:{},inv:{cfg:undefined,cat:undefined,items:null,supplier:'',store:'',date:'',num:'',busy:false,busyTxt:'',busyEta:12,busyT:0,msg:null,keyEdit:0,l:0,cl:0,err:''}};
 const mk=o=>(S.marks[o.id]||{}).s;
 const isNew=o=>S.seen>0&&Date.parse(o.time)>S.seen&&!mk(o);
 const mkb=o=>mk(o)==='todo'?'<span class="mkb">🔎 разобраться</span>':mk(o)==='ok'?'<span class="mkb">✅ проверено</span>':'';
@@ -788,6 +799,198 @@ function pStock(){
     <div class="wrap"><table class="stf"><thead><tr><th>Товар</th><th class="r">Остаток</th><th class="r">Сумма, сум</th></tr></thead><tbody>
     ${s.items.slice(0,CAP).map(i=>`<tr><td>${esc(i.n)}</td><td class="r">${fmtQty(i.a)}</td><td class="r">${num(i.s)}</td></tr>`).join('')}
     ${s.items.length>CAP?`<tr><td>…и ещё ${s.items.length-CAP}</td><td class="r">—</td><td class="r">—</td></tr>`:''}</tbody></table></div>`).join(''):'<div class="empty">Ничего не найдено по запросу.</div>'}`;
+}
+
+/* ===== ПРИХОД НАКЛАДНОЙ: фото → распознавание (Gemini) → сопоставление с iiko → проводка ===== */
+const invNorm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const INVST={alias:['сопоставлено','on'],exact:['сопоставлено','on'],manual:['выбрано','on'],fuzzy:['проверьте','warn'],none:['не найдено','risk']};
+// итоговое количество для iiko: поштучно — как есть, упаковками — количество × число штук в упаковке
+const invAmount=it=>{const q=+it.qty||0,p=+it.pack||0;return it.mode==='pack'?q*(p>0?p:1):q};
+// цена за базовую единицу: цена упаковки делится на число штук, чтобы сумма строки в iiko не разъехалась
+const invUnitPrice=it=>{const p=+it.price||0,pk=+it.pack||0;return it.mode==='pack'&&pk>1?p/pk:p};
+const invMsg=(t,e)=>{S.inv.msg=t?{t,e:!!e}:null};
+async function loadInv(){
+  if(S.inv.l)return;S.inv.l=1;
+  try{S.inv.cfg=await api('GET','/api/invoice');S.inv.err='';if(!S.inv.supplier&&S.inv.cfg.supplier)S.inv.supplier=S.inv.cfg.supplier;if(!S.inv.store&&S.inv.cfg.store)S.inv.store=S.inv.cfg.store}
+  catch(e){S.inv.cfg=null;S.inv.err=e.message}
+  S.inv.l=0;if(route()[0]==='invoice')render();
+}
+async function loadInvCat(){
+  if(S.inv.cat||S.inv.cl)return;S.inv.cl=1;
+  try{S.inv.cat=await api('GET','/api/invoice/catalog')}catch(e){S.inv.err=e.message}
+  S.inv.cl=0;if(route()[0]==='invoice')render();
+}
+function invByName(name){
+  const c=S.inv.cat;if(!c)return null;
+  if(!S.inv.m){S.inv.m=new Map();c.products.forEach(p=>{const n=invNorm(p.name);if(n&&!S.inv.m.has(n))S.inv.m.set(n,p)})}
+  return S.inv.m.get(invNorm(name))||null;
+}
+function invPick(i,val){
+  const it=S.inv.items&&S.inv.items[+i];if(!it)return;
+  const p=invByName(val);
+  it.productName=p?p.name:String(val||'').trim();
+  it.productId=p?p.id:'';
+  if(p&&p.unit)it.unitId=p.unit;
+  it.status=p?'manual':'none';
+  render();
+}
+async function invSaveKey(){
+  const el=$('#invkey'),k=el?el.value.trim():'';
+  if(!k)return invMsg('Вставьте ключ сервиса',1),render();
+  const body={apiKey:k};
+  const pv=$('#invprov'),md=$('#invmodel');if(pv&&pv.value)body.provider=pv.value;if(md&&md.value.trim())body.model=md.value.trim();
+  try{S.inv.cfg=await api('POST','/api/invoice/config',body);S.inv.keyEdit=0;invMsg('Ключ сохранён.')}
+  catch(e){invMsg('Не удалось сохранить: '+e.message,1)}
+  render();
+}
+function invKeyForm(withCancel){
+  const v=S.inv,provs=v.cfg.providers||[],cur=provs.find(p=>p.id===v.cfg.provider)||provs[0]||{};
+  return `<div class="tgb"><p class="tgl">Фото накладной распознаёт <b>${esc(cur.name||'')}</b>. Ключ хранится только на вашем сервере.</p>
+    <div class="tgf">
+      <label class="fld"><span>Сервис распознавания</span><select class="in" id="invprov">${provs.map(p=>`<option value="${p.id}"${p.id===cur.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="fld" style="flex:1"><span>Ключ</span><input class="in" id="invkey" type="password" autocomplete="off" placeholder="вставьте ключ" aria-label="Ключ сервиса"></label>
+      <label class="fld" style="flex:1"><span>Модель</span><input class="in" id="invmodel" type="text" list="invmodels" value="${esc(v.cfg.model||cur.model||'')}" aria-label="Модель"></label>
+      <button class="btn" id="invkeysave">${withCancel?'Сохранить':'Подключить'}</button>
+      ${withCancel?'<button class="btn" id="invkeycancel">Отмена</button>':''}
+    </div>
+    <datalist id="invmodels">${provs.flatMap(p=>p.models||[]).map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
+    <p class="tgm"><span id="invhint">${esc(cur.hint||'')}</span> <a href="${esc(cur.keyUrl||'#')}" id="invlink" target="_blank" rel="noopener">Получить ключ</a></p>
+  </div>`;
+}
+function invBusy(on,txt,eta){
+  const v=S.inv;
+  if(v.busyT){clearInterval(v.busyT);v.busyT=0}
+  v.busy=on?1:0;
+  if(!on)return;
+  v.busyTxt=txt||'Распознаю…';v.busyEta=eta||12;
+  const t0=Date.now();
+  v.busyT=setInterval(()=>{
+    if(!S.inv.busy){clearInterval(S.inv.busyT);S.inv.busyT=0;return}
+    const el=$('#invtim');if(!el)return;
+    const s=Math.round((Date.now()-t0)/1000),p=Math.min(96,Math.round(s/v.busyEta*100)),b=$('#invbar');
+    if(b)b.style.width=Math.max(6,p)+'%';
+    el.textContent=s<v.busyEta?'примерно ещё '+Math.max(1,v.busyEta-s)+' сек':'ещё чуть-чуть…';
+  },400);
+}
+async function invRun(payload,txt,eta){
+  const v=S.inv;
+  invBusy(1,txt,eta);invMsg(null);render();
+  try{
+    const r=await api('POST','/api/invoice/parse',payload);
+    invBusy(0);
+    v.items=r.items||[];v.num=r.documentNumber||'';v.date=r.date||iso(new Date());
+    const sup=v.cat&&r.supplier?v.cat.suppliers.find(s=>{const a=invNorm(s.name),b=invNorm(r.supplier);return a&&b&&(a.includes(b)||b.includes(a))}):null;
+    if(sup)v.supplier=sup.id;
+    const bad=(v.items||[]).filter(i=>i.status==='none'||i.status==='fuzzy').length;
+    const needPack=(v.items||[]).filter(i=>i.mode==='pack'&&!(+i.pack>1)).length;
+    invMsg(v.items.length?`Распознано позиций: ${v.items.length}${bad?`. Проверьте ${bad} строк со статусом «не найдено» или «проверьте» — выберите товар iiko из подсказок`:' — все товары сопоставлены'}${needPack?`. В ${needPack} строках количество в упаковках — укажите, сколько штук в одной упаковке`:''}.`:'Не нашлось товарных позиций.');
+  }catch(e){invBusy(0);invMsg(e.message,1)}
+  render();
+}
+async function invLoad(file){
+  if(!file)return;
+  const isImg=/^image\//.test(file.type),name=(file.name||'').toLowerCase();
+  const isXl=/\.xlsx?$/.test(name)||/spreadsheetml/.test(file.type);
+  const isCsv=/\.csv$/.test(name)||/csv/.test(file.type);
+  const isTxt=/\.txt$/.test(name)||/^text\/plain/.test(file.type);
+  if(!isImg&&!isXl&&!isCsv&&!isTxt)return invMsg('Прикрепите фото, файл Excel/CSV или текстовый файл',1),render();
+  if(isImg&&file.size>6e6)return invMsg('Фото больше 6 МБ — пришлите файл меньшего размера',1),render();
+  if(!isImg&&file.size>8e6)return invMsg('Файл больше 8 МБ — пришлите файл меньшего размера',1),render();
+  const data=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>res('');r.readAsDataURL(file)});
+  if(!data)return invMsg('Не удалось прочитать файл',1),render();
+  return invRun(isImg?{image:data}:{file:{name:file.name,data}},isImg?'Распознаю фото накладной…':'Разбираю файл…',isImg?14:8);
+}
+function invTextGo(){
+  const el=$('#invtext'),t=el?el.value.trim():'';
+  if(!t)return invMsg('Вставьте текст накладной',1),render();
+  return invRun({text:t},'Разбираю текст…',6);
+}
+function invApplyAll(){
+  const v=S.inv,md=$('#invallmode'),pk=$('#invallpack');
+  const mode=md?md.value:'',pack=pk?(+pk.value||0):0;
+  if(!mode&&!(pack>0))return invMsg('Выберите «поштучно/упаковками» или укажите, сколько штук в упаковке',1),render();
+  (v.items||[]).forEach(it=>{if(mode)it.mode=mode;if(pack>0&&it.mode==='pack')it.pack=pack});
+  invMsg('Применено ко всем строкам.');render();
+}
+async function invPost(){
+  const v=S.inv;
+  if(!v.supplier)return invMsg('Выберите поставщика',1),render();
+  if(!v.store)return invMsg('Выберите склад прихода',1),render();
+  if(!v.num)return invMsg('Укажите номер накладной',1),render();
+  if(!/^\d{4}-\d\d-\d\d/.test(v.date))return invMsg('Укажите дату накладной',1),render();
+  const items=(v.items||[]).map(it=>({raw:it.raw,productId:it.productId,qty:+it.qty||0,mode:it.mode||'piece',pack:+it.pack||0,amount:invAmount(it),unitId:it.unitId||'',price:invUnitPrice(it)})).filter(x=>x.productId&&x.amount>0);
+  if(!items.length)return invMsg('Нет ни одной строки с выбранным товаром и количеством',1),render();
+  const packs=items.filter(x=>x.mode==='pack'&&x.pack>0).length;
+  const ok=await askConfirm('Создать накладную в iiko?',`Позиций: ${items.length}${packs?` (из них упаковками: ${packs})`:''}. Документ создастся непроведённым — провести его можно вручную в iiko.`,'Создать');
+  if(!ok)return;
+  v.busy=1;invMsg('Создаю накладную в iiko…');render();
+  try{
+    const r=await api('POST','/api/invoice/post',{supplier:v.supplier,store:v.store,date:v.date,documentNumber:v.num,items});
+    try{await api('POST','/api/invoice/config',{supplier:v.supplier,store:v.store})}catch(e){}
+    v.busy=0;v.items=null;
+    invMsg('Накладная создана в iiko (статус «Новый», без проведения)'+(r.learned?` · запомнено сопоставлений: ${r.learned}`:'')+(r.saved?` · упаковок запомнено: ${r.saved}`:'')+'.');
+  }catch(e){v.busy=0;invMsg('Не удалось создать накладную: '+e.message,1)}
+  render();
+}
+function pInvoice(){
+  const v=S.inv,m=v.msg?`<p class="tgm${v.msg.e?' err':''}">${esc(v.msg.t)}</p>`:'';
+  if(v.cfg===undefined)return '<p class="tgm">Загружаю настройки…</p>';
+  if(v.cfg===null)return `<div class="tgb"><p class="tgm err">Сервер не отвечает${v.err?': '+esc(v.err):''}. Проверьте, что server.js обновлён и перезапущен.</p><button class="btn" id="invre">Повторить</button></div>`;
+  if(!v.cfg.hasKey)return m+invKeyForm(false);
+  const keyRow=v.keyEdit?invKeyForm(true):'<div class="tgf" style="justify-content:flex-end;margin:0 0 4px"><button class="btn" id="invkeych">Сменить ключ</button></div>';
+  const cat=v.cat;
+  let body='';
+  if(v.items&&v.items.length){
+    const supOpts=cat?cat.suppliers.map(s=>`<option value="${esc(s.id)}"${v.supplier===s.id?' selected':''}>${esc(s.name)}</option>`).join(''):'';
+    const stOpts=cat?cat.stores.map(s=>`<option value="${esc(s.id)}"${v.store===s.id?' selected':''}>${esc(s.name)}</option>`).join(''):'';
+    const opts=cat?cat.products.map(p=>`<option value="${esc(p.name)}"></option>`).join(''):'';
+    body=`<datalist id="invprods">${opts}</datalist>
+    <h3 class="tgh">Накладная${v.num?' № '+esc(v.num):''} · ${v.items.length} поз.</h3>
+    <div class="tgf">
+      <label class="fld"><span>Поставщик</span><select class="in" data-invset="supplier"><option value="">— выберите —</option>${supOpts}</select></label>
+      <label class="fld"><span>Склад прихода</span><select class="in" data-invset="store"><option value="">— выберите —</option>${stOpts}</select></label>
+      <label class="fld"><span>Дата</span><input class="in" id="invdate" type="date" value="${esc(v.date)}"></label>
+      <label class="fld"><span>Номер</span><input class="in" id="invnum" type="text" value="${esc(v.num)}" aria-label="Номер накладной"></label>
+    </div>
+    <div class="tgf" style="margin:10px 0 6px;align-items:flex-end">
+      <label class="fld"><span>Считать все строки</span><select class="in" id="invallmode" style="min-width:0;width:auto"><option value="">— не менять —</option><option value="piece">поштучно</option><option value="pack">упаковками</option></select></label>
+      <label class="fld"><span>Штук в упаковке</span><input class="in" id="invallpack" type="number" min="1" step="1" placeholder="напр. 12" style="min-width:0;width:120px" aria-label="Штук в упаковке"></label>
+      <button class="btn" id="invallapply" style="flex:0 0 auto">Применить ко всем</button>
+    </div>
+    <div class="wrap"><table class="stf"><thead><tr><th class="r">#</th><th>В накладной</th><th>Товар iiko</th><th class="r">Кол-во</th><th>Единица учёта</th><th class="r">Итого, шт</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead><tbody>
+    ${v.items.map((it,i)=>{const st=INVST[it.status]||INVST.none,sum=(it.price&&it.qty)?it.price*it.qty:(it.sum||0);
+      const cd=(it.status==='fuzzy'||it.status==='none')?(it.candidates||[]).filter(c=>c.name!==it.productName).slice(0,4):[];
+      const cands=cd.length?`<div class="ivc">${cd.map(c=>`<button type="button" class="ivch" data-invsug="${i}" data-invval="${esc(c.name)}">${esc(c.name)}</button>`).join('')}</div>`:'';
+      const packOn=it.mode==='pack',needPack=packOn&&!(+it.pack>1);
+      return `<tr><td class="r">${i+1}</td>
+      <td>${esc(it.raw)}<div class="ivs" style="color:var(--mu)">${fmtQty(it.qty)} ${esc(it.unit||'')}</div></td>
+      <td><input class="in" data-invrow="${i}" list="invprods" value="${esc(it.productName||'')}" placeholder="не найдено — впишите товар" aria-label="Товар iiko">
+        <div class="ivs ${st[1]}">${st[0]}${(it.status==='fuzzy'||it.status==='none')&&it.score?' · '+it.score+'%':''}</div>${cands}</td>
+      <td class="r"><input class="in" data-invqty="${i}" type="number" step="any" min="0" value="${it.qty||''}" style="width:76px" aria-label="Количество"></td>
+      <td><select class="in" data-invmode="${i}" style="min-width:0;width:auto" aria-label="Единица учёта"><option value="piece"${packOn?'':' selected'}>поштучно</option><option value="pack"${packOn?' selected':''}>упаковками</option></select>
+        ${packOn?`<input class="in" data-invpack="${i}" type="number" step="any" min="0" value="${it.pack||''}" placeholder="шт в уп." style="width:96px;margin-top:4px" aria-label="Штук в упаковке">`:''}
+        ${needPack?'<div class="ivs warn">укажите, сколько штук в упаковке</div>':''}</td>
+      <td class="r">${fmtQty(invAmount(it))}</td>
+      <td class="r"><input class="in" data-invprice="${i}" type="number" step="any" min="0" value="${it.price||''}" style="width:110px" aria-label="Цена"></td>
+      <td class="r">${num(sum)}</td></tr>`}).join('')}
+    </tbody></table></div>
+    <p class="tgm">Названия подставлены точно, как в справочнике iiko — даже если в накладной написано с пробелами, лишними словами, сокращённо или с опечаткой. По строкам со статусом «проверьте» или «не найдено» нажмите подходящий вариант ниже или начните вписывать название — появятся подсказки. Сопоставление и число штук в упаковке запомнятся и в следующих накладных встанут автоматически.</p>
+    <p class="tgm">Если в накладной количество указано упаковками (например «3 блока по 12»), выберите в строке «упаковками» и укажите, сколько штук в упаковке — в iiko уйдёт итоговое количество штук (36), а цена пересчитается за штуку.</p>
+    <div class="tgf" style="margin-top:12px"><button class="btn" id="invpost">Создать в iiko (без проведения)</button><button class="btn" id="invclear">Очистить</button></div>`;
+  }
+  const et=v.busyEta||12,busy=`<div class="ivl" id="invload">
+    <div class="ivlbar"><i id="invbar" style="width:6%"></i></div>
+    <p class="tgm" style="margin:10px 0 0">${esc(v.busyTxt||'Распознаю…')} · <span id="invtim">примерно ещё ${et} сек</span></p></div>`;
+  const drop=`<div class="ivdrop">
+    ${v.busy?busy:`<p style="margin:0 0 12px">Загрузите фото накладной, файл Excel/CSV или вставьте текст — бот сам разберётся, где название товара, где количество, единица (шт/блок/упак) и цена, подберёт товар в iiko даже по неполному или сокращённому названию и подставит всё точными наименованиями.</p>
+    <div class="ivbtns">
+      <label class="btn" for="invfile">Фото или файл Excel/CSV</label>
+      <input type="file" id="invfile" accept="image/*,.xlsx,.xls,.csv,.txt,text/csv,text/plain" style="display:none">
+    </div>
+    <textarea class="in ivtxt" id="invtext" rows="4" placeholder="…или вставьте текст накладной: колонки через Tab или пробелы, подписи любые — бот сам разберёт, что где"></textarea>
+    <div class="tgf" style="justify-content:center;margin-top:8px"><button class="btn" id="invtextgo">Распознать текст</button></div>`}
+  </div>`;
+  return `${keyRow}${m}<div class="tgb">${drop}</div>${v.items&&v.items.length&&!cat?'<p class="tgm">Загружаю справочник iiko (товары, поставщики, склады)…</p>':''}${body}`;
 }
 
 const api=async(m,u,b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
@@ -1078,7 +1281,7 @@ function exportPayCsv(){
 function route(){
   const p=location.pathname.replace(/\/+$/,'')||'/',m=p.match(/^\/staff\/(.+)$/);
   if(m)return ['profile',decodeURIComponent(m[1])];
-  return [({'/stock':'stock','/staff':'staff','/payroll':'payroll','/danger':'danger','/settings':'settings'})[p]||'overview'];
+  return [({'/stock':'stock','/invoice':'invoice','/staff':'staff','/payroll':'payroll','/danger':'danger','/settings':'settings'})[p]||'overview'];
 }
 const skb=(w,h=10)=>`<span class="skb" style="width:${w}%;height:${h}px"></span>`;
 const skRows=n=>Array.from({length:n},(_,i)=>`<div class="skr"><i class="skc"></i><div class="skm">${skb(28+(i*17)%32,12)}${skb(14+(i*11)%22,8)}</div>${skb(9,12)}</div>`).join('');
@@ -1091,18 +1294,19 @@ function skel(r){
   if(r==='danger')return `${skChips(5)}<div class="skin skb" style="width:100%"></div><div class="two" style="margin-top:14px">${skTable(7)}<div class="sk pad"><i class="sp" aria-hidden="true"></i>${[0,1,2,3,4].map(i=>`<div style="margin-top:${i?16:0}px">${skb(40+(i*9)%30,12)}${skb(80-i*12,6)}</div>`).join('')}</div></div>`;
   if(r==='profile')return `<div class="stats">${skStat()}${skStat()}${skStat()}</div>${h2}${skTable(5)}`;
   if(r==='stock')return `<div class="stats two2">${skStat()}${skStat()}</div><div class="skin skb" style="width:100%"></div>${h2}${skTable(6)}`;
+  if(r==='invoice')return `${skChips(2)}<div class="skin skb" style="width:100%"></div>${h2}${skTable(6)}`;
   return `<div class="stats two2">${skStat()}${skStat()}</div>${skChips(3)}<div class="sk pad" style="margin-top:14px"><i class="sp" aria-hidden="true"></i>${skb(24,12)}${[0,1,2].map(i=>`<div style="margin-top:16px">${skb(100,14)}</div>`).join('')}</div>${h2}${skTable(5)}`;
 }
 function render(){
   const [r,id]=route(),hi=S.danger.filter(o=>o.severity==='high'&&mk(o)!=='ok').length;
   $('#nav').innerHTML=ROUTES.map(([h,t,sh])=>{
-    const cur=h==='/'?r==='overview':h==='/stock'?r==='stock':h==='/staff'?(r==='staff'||r==='profile'):h==='/danger'?r==='danger':h==='/payroll'?r==='payroll':r==='settings';
+    const cur=h==='/'?r==='overview':h==='/stock'?r==='stock':h==='/invoice'?r==='invoice':h==='/staff'?(r==='staff'||r==='profile'):h==='/danger'?r==='danger':h==='/payroll'?r==='payroll':r==='settings';
     return `<a href="${h}" data-l ${cur?'aria-current="page"':''}><span class="ni"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[h]}</svg><span class="lf">${t}</span><span class="ls">${sh}</span></span>${h==='/danger'&&hi?`<span class="nb">${hi}</span>`:''}</a>`}).join('');
   document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===S.scope));
   document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',S.preset===+b.dataset.p));
   drawBranches();
-  const pages={overview:pOverview,stock:pStock,staff:pStaff,payroll:pPayroll,profile:()=>pProfile(id),danger:pDanger,settings:pSettings};
-  $('#view').innerHTML=(S.loading&&r!=='settings')?skel(r):pages[r]();
+  const pages={overview:pOverview,stock:pStock,invoice:pInvoice,staff:pStaff,payroll:pPayroll,profile:()=>pProfile(id),danger:pDanger,settings:pSettings};
+  $('#view').innerHTML=(S.loading&&r!=='settings'&&r!=='invoice')?skel(r):pages[r]();
   $('#view').setAttribute('aria-busy',S.loading?'true':'false');
   const pr=r==='profile'?S.staff.find(p=>p.id===id):null;
   $('#ttl').textContent=r==='profile'?(pr?pr.name:'Сотрудник'):TITLES[r];
@@ -1111,6 +1315,7 @@ function render(){
     cardify();
   if(r==='settings'){if(S.tg===undefined&&!S.tgl)loadTg();if(S.tg&&S.tg.connected)$('#tgsev').value=S.tg.severity}
   if(r==='stock'&&S.stock===undefined&&!S.stkl)loadStock();
+  if(r==='invoice'){if(S.inv.cfg===undefined&&!S.inv.l)loadInv();if(S.inv.cfg&&S.inv.cfg.hasKey&&!S.inv.cat&&!S.inv.cl)loadInvCat()}
 }
 function branches(){
   const set=new Set();S.staff.forEach(p=>p.shifts.forEach(s=>s.dept&&set.add(s.dept)));S.danger.forEach(o=>o.dept&&set.add(o.dept));
@@ -1243,11 +1448,31 @@ document.addEventListener('click',e=>{
   if(e.target.id==='tgoff'){askConfirm('Отключить бота?','Список подписчиков будет очищен.','Отключить',true).then(ok=>{if(ok)tgDo('DELETE','/api/telegram',null,'Бот отключён.')});return}
   if(e.target.id==='tgcp'){if(navigator.clipboard)navigator.clipboard.writeText(e.target.dataset.link);e.target.textContent='Скопировано';return}
   const d=e.target.closest('[data-tgdel]');if(d){tgDo('DELETE','/api/telegram/subs/'+encodeURIComponent(d.dataset.tgdel),null,'Подписчик удалён.');return}
+  const sg=e.target.closest('[data-invsug]');if(sg){invPick(sg.dataset.invsug,sg.dataset.invval);return}
+  if(e.target.id==='invre'){S.inv.cfg=undefined;S.inv.err='';S.inv.l=0;render();return}
+  if(e.target.id==='invkeych'){S.inv.keyEdit=1;render();return}
+  if(e.target.id==='invkeycancel'){S.inv.keyEdit=0;render();return}
+  if(e.target.id==='invkeysave'){invSaveKey();return}
+  if(e.target.id==='invpost'){invPost();return}
+  if(e.target.id==='invclear'){S.inv.items=null;invMsg(null);render();return}
+  if(e.target.id==='invtextgo'){invTextGo();return}
+  if(e.target.id==='invallapply'){invApplyAll();return}
   if(e.target.id==='csv'){exportCsv();return}
   if(e.target.id==='rc'){S.over={};ls('concepts','{}');render()}
   if(e.target.id==='dm'){S.stock=undefined;S.stkErr='';S.demo?load():demo()}
 });
 document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='invprov'){const p=(S.inv.cfg.providers||[]).find(x=>x.id===t.value);if(p){const md=$('#invmodel');if(md)md.value=p.model;const lk=$('#invlink');if(lk)lk.href=p.keyUrl;const hn=$('#invhint');if(hn)hn.textContent=p.hint}return}
+  if(t.id==='invfile'){invLoad(t.files&&t.files[0]);return}
+  if(t.dataset.invrow!==undefined){invPick(t.dataset.invrow,t.value);return}
+  if(t.dataset.invqty!==undefined){const it=S.inv.items&&S.inv.items[+t.dataset.invqty];if(it){it.qty=+t.value||0;render()}return}
+  if(t.dataset.invprice!==undefined){const it=S.inv.items&&S.inv.items[+t.dataset.invprice];if(it){it.price=+t.value||0;render()}return}
+  if(t.dataset.invmode!==undefined){const it=S.inv.items&&S.inv.items[+t.dataset.invmode];if(it){it.mode=t.value==='pack'?'pack':'piece';render()}return}
+  if(t.dataset.invpack!==undefined){const it=S.inv.items&&S.inv.items[+t.dataset.invpack];if(it){it.pack=+t.value||0;render()}return}
+  if(t.dataset.invset){S.inv[t.dataset.invset]=t.value;api('POST','/api/invoice/config',{[t.dataset.invset]:t.value}).catch(()=>{});return}
+  if(t.id==='invdate'){S.inv.date=t.value;return}
+  if(t.id==='invnum'){S.inv.num=t.value.trim();return}
   const a=e.target.dataset.assign;
   if(a){S.over[a]=e.target.value;ls('concepts',JSON.stringify(S.over));render()}
   else if(e.target.id==='tgsev')tgDo('POST','/api/telegram/severity',{severity:e.target.value},'Сохранено.')
@@ -1261,9 +1486,9 @@ document.addEventListener('input',e=>{
 });
 const saveSeen=()=>ls('seen',Date.now());addEventListener('pagehide',saveSeen);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSeen()});
 setInterval(()=>{if(!S.demo&&!document.hidden&&$('#sheet').hidden&&!/INPUT|SELECT/.test(document.activeElement.tagName))load(true)},12e4);
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tgtok')$('#tgon').click()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tgtok')$('#tgon').click();if(e.key==='Enter'&&e.target.id==='invkey')$('#invkeysave').click()});
 setInterval(()=>{if(route()[0]==='settings'&&S.tg&&S.tg.connected&&!S.tgl)loadTg()},10000);
-$('#reload').onclick=()=>{S.demo?demo():load();if(!S.demo&&route()[0]==='stock')loadStock()};
+$('#reload').onclick=()=>{S.demo?demo():load();if(!S.demo&&route()[0]==='stock')loadStock();if(route()[0]==='invoice'){S.inv.cat=undefined;S.inv.cl=0;loadInv()}};
 function setPreset(p){
   const t=new Date(),f=new Date();
   if(p===1){t.setDate(t.getDate()-1);f.setDate(f.getDate()-1)}else if(p>1)f.setDate(f.getDate()-(p-1));

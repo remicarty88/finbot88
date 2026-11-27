@@ -1,6 +1,6 @@
 // Запуск: IIKO_LOGIN=Angel IIKO_PASS=... node server.js   (Node 18+, без зависимостей)
 // Telegram-бот подключается в приложении: Настройки → Telegram-уведомления
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const HOST = process.env.IIKO_HOST || 'https://neon-takshkent-co.iiko.it';
 const LOGIN = process.env.IIKO_LOGIN, PASS = process.env.IIKO_PASS, PORT = process.env.PORT || 3000;
 if (!LOGIN || !PASS) { console.error('Задайте IIKO_LOGIN и IIKO_PASS'); process.exit(1); }
@@ -453,6 +453,379 @@ async function tgApi(req, res, u, send) {
   } catch (e) { J(400, { error: e.message }); }
 }
 
+// ───── Приход накладных: фото → распознавание (OpenRouter/Gemini) → сопоставление с номенклатурой → проводка в iiko ─────
+// Ключ сервиса, выбранные поставщик/склад и запомненные сопоставления товаров хранятся в invoice.json
+const INV_FILE = path.join(DIR, 'invoice.json');
+const INV_MODEL_DEF = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-super-vl:free';
+// бесплатные модели OpenRouter помечены «:free» — ключ выдаётся бесплатно на openrouter.ai/keys
+const INV_PROVIDERS = [
+  { id: 'openrouter', name: 'OpenRouter (бесплатно)', model: INV_MODEL_DEF, keyUrl: 'https://openrouter.ai/keys',
+    hint: 'Войдите на openrouter.ai через Google и создайте ключ — бесплатно. Модели с пометкой «:free» не требуют денег.',
+    models: ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'inclusionai/ling-3.2-flash:free', 'particle-ai/particle-1:free'] },
+  { id: 'gemini', name: 'Google Gemini', model: process.env.GEMINI_MODEL || 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/app/apikey',
+    hint: 'Создайте ключ в Google AI Studio.',
+    models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'] }
+];
+let inv = { provider: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY || '', model: INV_MODEL_DEF, supplier: '', store: '', aliases: {}, packs: {} };
+try {
+  const j = JSON.parse(fs.readFileSync(INV_FILE, 'utf8'));
+  inv = { ...inv, ...j };
+  if (!j.apiKey && j.geminiKey) inv.apiKey = j.geminiKey;   // переносим ключ из старой версии
+  if (!j.provider) inv.provider = 'openrouter';
+} catch (e) {}
+if (!inv.aliases || typeof inv.aliases !== 'object') inv.aliases = {};
+// packs: сколько штук в одной упаковке для товара (по id) — чтобы «3 блока по 12» считалось как 36 шт
+if (!inv.packs || typeof inv.packs !== 'object') inv.packs = {};
+delete inv.geminiKey;
+const invState = () => ({ hasKey: !!inv.apiKey, provider: inv.provider, model: inv.model, supplier: inv.supplier || '', store: inv.store || '', providers: INV_PROVIDERS });
+const saveInv = () => { try { fs.writeFileSync(INV_FILE, JSON.stringify(inv), { mode: 0o600 }); } catch (e) { console.error('invoice:', e.message); } };
+const xesc = s => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+
+// справочники для накладных: поставщики, единицы измерения, товары, склады — меняются редко, кэш 10 минут
+let supCache = null, unitCache = null, prodFullCache = null, storeCache = null;
+async function suppliersList() {
+  if (supCache && Date.now() - supCache.at < 6e5) return supCache.list;
+  const xml = await api('/resto/api/suppliers');
+  const list = rows(xml, 'employee')
+    .map(e => ({ id: e.id || '', name: String(e.name || '').replace(/^"|"$/g, '').trim(), code: e.code || '' }))
+    .filter(s => s.id && s.name).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  supCache = { at: Date.now(), list };
+  return list;
+}
+async function unitsList() {
+  if (unitCache && Date.now() - unitCache.at < 6e5) return unitCache.list;
+  let raw = [];
+  try { raw = JSON.parse(await api('/resto/api/v2/entities/list?rootType=MeasureUnit')); } catch (e) { console.error('units:', e.message); }
+  const list = (Array.isArray(raw) ? raw : []).map(u => ({ id: u.id, name: u.name || '' })).filter(u => u.id);
+  unitCache = { at: Date.now(), list };
+  return list;
+}
+async function productsFull() {
+  if (prodFullCache && Date.now() - prodFullCache.at < 6e5) return prodFullCache.list;
+  let raw = [];
+  try { raw = JSON.parse(await api('/resto/api/v2/entities/products/list')); } catch (e) { console.error('products:', e.message); }
+  const list = (Array.isArray(raw) ? raw : []).filter(p => p && p.id && p.deleted !== true)
+    .map(p => ({ id: p.id, name: p.name || p.code || p.id, num: p.num || '', code: p.code || '', unit: p.mainUnit || '' }));
+  prodFullCache = { at: Date.now(), list };
+  return list;
+}
+async function storesList() {
+  if (storeCache && Date.now() - storeCache.at < 6e5) return storeCache.list;
+  const xml = await catGet('/resto/api/corporation/stores?revisionFrom=-1&includeDeleted=true', '/resto/api/corporation/stores?revisionFrom=-1');
+  const list = pick(xml, ['corporateItemDto', 'item', 'store'])
+    .map(s => ({ id: s.id || '', name: String(s.name || '').trim(), type: String(s.type || '').toUpperCase() }))
+    .filter(s => s.id && /STORE/.test(s.type)).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
+  storeCache = { at: Date.now(), list };
+  return list;
+}
+// сопоставление названия из накладной с товаром iiko:
+//   запомненное → точное (без учёта пробелов и знаков) → умное похожее («с полуслова», опечатки, порядок слов, лишние слова)
+const ivWords = s => norm(s).split(' ').filter(w => w.length > 1);
+const ivKey = s => norm(s).replace(/ /g, '');            // «Масло 5 л» и «масло5л» — одно и то же
+const ivWmatch = (a, b) => a === b || (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b));
+// доля совпадения двух строк (1 — одинаковые, 0 — совсем разные), устойчива к опечаткам в буквах
+function levRatio(a, b) {
+  const m = a.length, n = b.length;
+  if (!m || !n) return 0;
+  let prev = new Array(n + 1), cur = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    cur[0] = i; const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1));
+    const t = prev; prev = cur; cur = t;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+// лёгкое «однокоренное» сведение: перчатки / перчатка / перчатками → «перчатк»
+const IV_END = /(ыми|ими|ого|его|ому|ему|ыми|ые|ие|ых|их|ая|яя|ое|ее|ой|ый|ий|ов|ев|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь)$/;
+const ivStem = w => (w.length > 4 ? w.replace(IV_END, '') : w);
+// слова про цвет, размер и состояние почти не влияют на суть товара и мешают сравнению — не учитываем их
+const IV_STOP = /^(черн|бел|красн|син|зелен|желт|сер|серебр|оранж|розов|голуб|коричн|прозрач|цветн|больш|мален|средн|узк|широк|микро|мини|макси|нов|стар|одноразов|многоразов)/;
+const ivCore = ws => [...new Set(ws.map(ivStem).filter(w => w && !IV_STOP.test(w)))];
+// насколько слова из накладной покрываются словами товара iiko (0…1): важнее, чтобы нашлись слова накладной
+function ivOverlap(A, B) {
+  if (!A.length || !B.length) return 0;
+  let hit = 0;
+  for (const a of A) { for (const b of B) { if (a === b || ivWmatch(a, b)) { hit++; break; } } }
+  return (hit / A.length) * 0.6 + (hit / B.length) * 0.4;
+}
+const IV_AUTO = 0.9;    // столько совпадения хватает, чтобы подставить товар без пометки «проверьте»
+const IV_ASK = 0.55;    // от этого порога товар подставляем сами, но помечаем, что нужно проверить
+const IV_SUG = 0.34;    // ниже этого — товар не подставляем, только предлагаем варианты
+function ivMatcher(products, aliases) {
+  const byId = new Map(), byKey = new Map(), pack = [];
+  products.forEach(p => {
+    const key = ivKey(p.name), words = [...new Set(ivWords(p.name))];
+    byId.set(p.id, p);
+    if (key && !byKey.has(key)) byKey.set(key, p);
+    pack.push({ p, key, words, stems: [...new Set(words.map(ivStem))], core: ivCore(words) });
+  });
+  return rawName => {
+    const key = ivKey(rawName);
+    if (!key) return { status: 'none', candidates: [] };
+    const aid = aliases[key]; if (aid && byId.has(aid)) return { status: 'alias', product: byId.get(aid) };
+    if (byKey.has(key)) return { status: 'exact', product: byKey.get(key) };
+    const words = [...new Set(ivWords(rawName))], stems = [...new Set(words.map(ivStem))], core = ivCore(words);
+    const sc = [];
+    for (const it of pack) {
+      let s = Math.max(ivOverlap(words, it.words), ivOverlap(stems, it.stems));
+      if (core.length && it.core.length) {                        // совпадение «по сути»: ключевые слова нашли пару
+        let hit = 0;
+        for (const a of core) { for (const b of it.core) { if (a === b || ivWmatch(a, b)) { hit++; break; } } }
+        const r = hit / core.length;
+        s = Math.max(s, r >= 1 ? 0.92 : r * 0.8);                 // вся суть совпала → почти наверняка этот товар
+      }
+      if (s < IV_AUTO && Math.abs(it.key.length - key.length) <= 4) s = Math.max(s, levRatio(key, it.key));
+      if (s >= IV_SUG) sc.push([it.p, s]);
+    }
+    if (!sc.length) return { status: 'none', candidates: [] };
+    sc.sort((a, b) => b[1] - a[1]);
+    const best = sc[0][1], candidates = sc.slice(0, 8).map(x => x[0]);
+    const score = Math.round(Math.min(1, best) * 100);
+    if (best >= IV_AUTO) return { status: 'exact', product: sc[0][0], score, candidates };
+    if (best >= IV_ASK) return { status: 'fuzzy', product: sc[0][0], score, candidates };
+    return { status: 'none', score, candidates };
+  };
+}
+// единица из накладной: «блок/уп/кор» → считаем упаковками, иначе поштучно
+const IV_PACK = /(блок|упак|уп\.|упаков|кор\.|короб|ящ|пач|меш|рул|набор|пакет|паллет|палет|контейнер|кассет|бокс)/i;
+const ivIsPack = u => IV_PACK.test(String(u || ''));
+// числа в накладных пишут по-разному: «10 000», «10 000,50», «10,000.50», «10000 сум», «1 234,5 ₽»
+const ivNum = v => {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  let s = String(v == null ? '' : v).replace(/[\s\u00a0]/g, '').replace(/[^\d.,+-]/g, '');
+  if (!s) return 0;
+  const c = s.lastIndexOf(','), d = s.lastIndexOf('.');
+  if (c >= 0 && d >= 0) s = c > d ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (c >= 0) s = (s.length - c - 1 === 3 && s.length > 4) ? s.replace(/,/g, '') : s.replace(',', '.');
+  else if (d >= 0 && s.length - d - 1 === 3 && s.length > 4) s = s.replace(/\./g, '');
+  const n = parseFloat(s);
+  return isNaN(n) ? 0 : n;
+};
+// распознавание накладной: фото (зрение) или текст/таблица Excel — OpenRouter (по умолчанию есть бесплатные модели) или Google Gemini
+const INV_SCHEMA = '{"supplier":"поставщик или пусто","documentNumber":"номер или пусто","date":"YYYY-MM-DD или пусто","items":[{"name":"товар","qty":число,"unit":"единица из накладной: шт, блок, упак, кор, кг, л","pack":число,"price":цена за единицу,"sum":сумма строки}]}';
+const INV_TAIL = 'Только товарные позиции: без итогов, НДС и скидок. Числа без пробелов и валюты, разделитель — точка. ' +
+  'Обязательно заполняй price (цена за единицу) и sum (сумма строки) в КАЖДОЙ позиции. Если в накладной видно только сумму строки — посчитай price как sum ÷ qty; если видно только цену — посчитай sum как price × qty. ' +
+  'Числа пиши цифрами, без пробелов, валюты и знаков: «10 000» → 10000, «10 000,50» → 10000.5, «15 000 сум» → 15000. ' +
+  'qty — количество ровно так, как написано в накладной (написано «3 блока» → qty:3), а unit — единица из накладной (шт, блок, упак, кор, пач, меш, кг, л). ' +
+  'Если указано, сколько штук в одной упаковке («3 блока по 12», «упак. 10 шт», «кор 20»), поставь это число в pack, иначе pack:0. ' +
+  'Название товара приведи к понятному полному виду: раскрывай сокращения и дополняй смысл из контекста (например «перч. черн.» → «перчатки черные», «салф. бум.» → «салфетки бумажные»), но не выдумывай то, чего нет.';
+const INV_PROMPT = 'На фото — накладная, счёт или список товаров. Верни строго JSON без пояснений:\n' + INV_SCHEMA + '\n' + INV_TAIL;
+const INV_PROMPT_TXT = 'Ниже накладная, счёт или список товаров текстом (колонки разделены табуляцией, как в Excel). Верни строго JSON без пояснений:\n' + INV_SCHEMA + '\n' +
+  'Сам разберись, где название товара, где количество, где цена и сумма: колонки могут идти в любом порядке и иметь любые подписи. ' + INV_TAIL;
+const xun = s => unesc(String(s)).replace(/&apos;/g, "'");
+// ── минимальный читатель xlsx (это zip): нужны только общие строки и первый лист
+function zipRead(buf) {
+  const out = {};
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= 0 && i > buf.length - 66000; i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return out;
+  const n = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  for (let k = 0; k < n && p + 46 <= buf.length; k++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
+    const nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32);
+    const lho = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nlen);
+    const start = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28);
+    const raw = buf.subarray(start, start + csize);
+    try { out[name] = method === 0 ? raw : zlib.inflateRawSync(raw); } catch (e) {}
+    p += 46 + nlen + elen + clen;
+  }
+  return out;
+}
+const xlCol = ref => { let n = 0; for (const ch of String(ref).replace(/\d/g, '')) n = n * 26 + (ch.toUpperCase().charCodeAt(0) - 64); return n - 1; };
+function xlsxText(buf) {
+  const files = zipRead(buf);
+  const shared = [];
+  if (files['xl/sharedStrings.xml']) {
+    const xml = files['xl/sharedStrings.xml'].toString('utf8');
+    for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>/g))
+      shared.push([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => xun(x[1])).join(''));
+  }
+  const names = Object.keys(files).filter(f => /^xl\/worksheets\/sheet\d*\.xml$/.test(f)).sort();
+  const sheet = names.find(f => /sheet1\.xml$/.test(f)) || names[0];
+  if (!sheet) return '';
+  const xml = files[sheet].toString('utf8'), lines = [];
+  for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    const cells = [];
+    for (const cm of rm[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cm[1], inner = cm[2] || '';
+      const t = (/t="([^"]+)"/.exec(attrs) || [])[1] || '';
+      const v = /<v>([\s\S]*?)<\/v>/.exec(inner);
+      let val = '';
+      if (t === 's') val = v ? (shared[+v[1]] || '') : '';
+      else if (t === 'inlineStr') val = [...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => xun(x[1])).join('');
+      else val = v ? xun(v[1]) : '';
+      const ref = (/r="([A-Z]+\d+)"/.exec(attrs) || [])[1];
+      cells[ref ? xlCol(ref) : cells.length] = val.replace(/\s+/g, ' ').trim();
+    }
+    for (let i = 0; i < cells.length; i++) if (cells[i] === undefined) cells[i] = '';
+    if (cells.join('').trim()) lines.push(cells.join('\t'));
+  }
+  return lines.join('\n');
+}
+function pickJson(t) {
+  const s = String(t || '').trim().replace(/^```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(s); } catch (e) {}
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch (e) {} }
+  throw new Error('Не удалось разобрать ответ AI');
+}
+// inp: {data, mime} — фото, либо {text} — текст/таблица
+async function aiParse(inp) {
+  if (!inv.apiKey) throw new Error('Не задан ключ ' + (inv.provider === 'gemini' ? 'Gemini' : 'OpenRouter') + ' — добавьте его на странице «Приход накладной».');
+  const isImg = !!inp.data;
+  const prompt = isImg ? INV_PROMPT : INV_PROMPT_TXT + '\n\nДанные:\n' + String(inp.text || '').slice(0, 120000);
+  let txt = '';
+  if (inv.provider === 'gemini') {
+    const parts = isImg ? [{ text: prompt }, { inline_data: { mime_type: inp.mime, data: inp.data } }] : [{ text: prompt }];
+    const body = { contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(inv.model || 'gemini-2.5-flash') + ':generateContent?key=' + encodeURIComponent(inv.apiKey),
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('Gemini: ' + ((j.error && j.error.message) || ('HTTP ' + r.status)));
+    txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join('');
+  } else {
+    const content = isImg ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: 'data:' + inp.mime + ';base64,' + inp.data } }] : [{ type: 'text', text: prompt }];
+    const body = { model: inv.model || INV_MODEL_DEF, messages: [{ role: 'user', content }], temperature: 0 };
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + inv.apiKey, 'HTTP-Referer': 'http://localhost', 'X-Title': 'NEON OLOV' },
+      body: JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('OpenRouter: ' + (((j.error || {}).message) || ('HTTP ' + r.status)));
+    txt = String((((j.choices || [])[0] || {}).message || {}).content || '');
+  }
+  return pickJson(txt) || {};
+}
+
+async function invoiceApi(req, res, u, send) {
+  const J = (c, b) => send(c, 'application/json', JSON.stringify(b));
+  const sub = u.pathname.slice('/api/invoice'.length);
+  try {
+    if (req.method === 'GET' && (!sub || sub === '/config'))
+      return J(200, invState());
+    if (req.method === 'GET' && sub === '/catalog') {
+      const [suppliers, units, products, stores] = await Promise.all([suppliersList(), unitsList(), productsFull(), storesList()]);
+      return J(200, { suppliers, units, products, stores });
+    }
+    if (req.method !== 'POST') return J(405, { error: 'Метод не поддерживается' });
+    if (sub === '/config') {
+      const b = await readBody(req);
+      if ('apiKey' in b) inv.apiKey = String(b.apiKey || '').trim();
+      if ('provider' in b && INV_PROVIDERS.some(p => p.id === b.provider)) inv.provider = b.provider;
+      if ('model' in b) inv.model = String(b.model || '').trim() || INV_MODEL_DEF;
+      if ('supplier' in b) inv.supplier = String(b.supplier || '');
+      if ('store' in b) inv.store = String(b.store || '');
+      saveInv();
+      return J(200, invState());
+    }
+    if (sub === '/parse') {
+      const b = await readBody(req, 1.6e7);
+      let inp;
+      if (b.image) {
+        const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(String(b.image));
+        if (!m) throw new Error('Прикрепите фото накладной');
+        if (Buffer.byteLength(m[2], 'base64') > 6e6) throw new Error('Фото слишком большое — уменьшите размер');
+        inp = { data: m[2], mime: m[1] };
+      } else if (b.file && b.file.data) {
+        const m = /^data:([^;]*);base64,(.+)$/i.exec(String(b.file.data));
+        if (!m) throw new Error('Не удалось прочитать файл');
+        const buf = Buffer.from(m[2], 'base64');
+        if (buf.length > 8e6) throw new Error('Файл больше 8 МБ — пришлите файл меньшего размера');
+        const name = String(b.file.name || '').toLowerCase();
+        if (/\.xlsx$/.test(name)) {
+          const t = xlsxText(buf);
+          if (!t) throw new Error('В файле Excel не нашлось таблицы — проверьте, что данные на первом листе');
+          inp = { text: t };
+        } else if (/\.xls$/.test(name)) throw new Error('Старый формат .xls не поддержан — пересохраните файл как .xlsx или .csv');
+        else inp = { text: buf.toString('utf8') };
+      } else if (b.text) {
+        const t = String(b.text).trim();
+        if (!t) throw new Error('Вставьте текст накладной');
+        inp = { text: t };
+      } else throw new Error('Прикрепите фото, файл Excel/CSV или вставьте текст накладной');
+      const parsed = await aiParse(inp);
+      const [products, units] = await Promise.all([productsFull(), unitsList()]);
+      const unitByName = {}; units.forEach(x => { unitByName[norm(x.name)] = x.id; });
+      const match = ivMatcher(products, inv.aliases);
+      const items = (Array.isArray(parsed.items) ? parsed.items : []).map((it, i) => {
+        const raw = String(it.name || '').trim(), r = match(raw);
+        const p = r.product, qty = ivNum(it.qty), unit = String(it.unit || '').trim();
+        // единица учёта: «шт» — количество как есть, «упак/блок/кор» — количество умножается на число штук в упаковке
+        const mode = ivIsPack(unit) ? 'pack' : 'piece';
+        const aiPack = ivNum(it.pack);
+        const pack = aiPack > 1 ? aiPack : (p && inv.packs[p.id] ? +inv.packs[p.id] : 0);
+        const amount = mode === 'pack' ? qty * (pack > 0 ? pack : 1) : qty;
+        // если в накладной есть только цена или только сумма строки — считаем недостающее
+        let price = ivNum(it.price), sum = ivNum(it.sum);
+        if (!price && sum && qty) price = sum / qty;
+        if (!sum && price && qty) sum = price * qty;
+        return {
+          i, raw, qty, unit, mode, pack, amount,
+          price, sum,
+          status: r.status, score: r.score || 0,
+          productId: p ? p.id : '', productName: p ? p.name : '',
+          unitId: p && p.unit ? p.unit : (unitByName[norm(unit)] || ''),
+          candidates: (r.candidates || []).map(x => ({ id: x.id, name: x.name }))
+        };
+      });
+      return J(200, { supplier: String(parsed.supplier || '').trim(), documentNumber: String(parsed.documentNumber || '').trim(), date: String(parsed.date || '').trim(), items });
+    }
+    if (sub === '/post') {
+      const b = await readBody(req, 4e5);
+      const supplier = String(b.supplier || '').trim(), store = String(b.store || '').trim();
+      const num = String(b.documentNumber || '').trim();
+      let date = String(b.date || '').trim().replace('T', ' ').slice(0, 19);
+      if (/^\d{4}-\d\d-\d\d$/.test(date)) date += ' ' + stamp().slice(11);
+      if (!supplier) throw new Error('Выберите поставщика');
+      if (!store) throw new Error('Выберите склад');
+      if (!num) throw new Error('Укажите номер накладной');
+      const dm = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)$/.exec(date);
+      if (!dm) throw new Error('Некорректная дата накладной');
+      const dateIncoming = dm[3] + '.' + dm[2] + '.' + dm[1] + ' ' + dm[4] + ':' + dm[5] + ':' + dm[6];   // iiko ждёт dd.MM.yyyy HH:mm:ss
+      // количество: если строка пришла «упаковками», умножаем на число штук в упаковке; иначе берём как есть
+      const items = (Array.isArray(b.items) ? b.items : []).map(it => {
+        const qty = +it.qty || 0, pack = +it.pack || 0;
+        const amount = it.mode === 'pack' ? qty * (pack > 0 ? pack : 1) : (+it.amount || qty);
+        return { raw: String(it.raw || ''), productId: String(it.productId || ''), qty, pack, amount, unitId: String(it.unitId || ''), price: +it.price || 0 };
+      }).filter(it => it.productId && it.amount > 0);
+      if (!items.length) throw new Error('Нет ни одной позиции с выбранным товаром и количеством');
+      const body = items.map((it, ix) => {
+        const unit = it.unitId ? '<amountUnit>' + xesc(it.unitId) + '</amountUnit>' : '';
+        // <sum> iiko не считает сама из amount × price — передаём явно, иначе в накладной сумма позиции остаётся 0
+        const sum = +((it.amount * it.price).toFixed(2));
+        // <num> — обязательный номер позиции в накладной: без него iiko отвечает «item does not have position number»
+        return '<item><num>' + (ix + 1) + '</num><store>' + xesc(store) + '</store><product>' + xesc(it.productId) + '</product>' + unit +
+          '<amount>' + it.amount + '</amount><price>' + it.price + '</price><sum>' + sum + '</sum></item>';
+      }).join('');
+      // без <status> документ создаётся непроведённым — проведение пользователь делает в iiko вручную
+      const xml = '<?xml version="1.0" encoding="UTF-8"?><document>' +
+        '<dateIncoming>' + xesc(dateIncoming) + '</dateIncoming>' +
+        '<supplier>' + xesc(supplier) + '</supplier>' +
+        '<defaultStore>' + xesc(store) + '</defaultStore>' +
+        '<documentNumber>' + xesc(num) + '</documentNumber>' +
+        '<items>' + body + '</items></document>';
+      const ans = String(await api('/resto/api/documents/import/incomingInvoice', { method: 'POST', headers: { 'Content-Type': 'application/xml' }, body: xml })).trim();
+      // iiko даже при ошибке может ответить 200 и телом «false» — это не успех, накладная не создана
+      if (!ans || /^false$/i.test(ans)) throw new Error('iiko не принял накладную' + (ans ? ' (ответ «false»)' : ' (пустой ответ)') + ' — проверьте поставщика, склад и товары');
+      // запоминаем сопоставления и размер упаковки, чтобы в следующих накладных подставлялось автоматически
+      let learned = 0, saved = 0;
+      items.forEach(it => {
+        const n = ivKey(it.raw || '');
+        if (n && it.productId && inv.aliases[n] !== it.productId) { inv.aliases[n] = it.productId; learned++; }
+        if (it.productId && it.pack > 1 && +inv.packs[it.productId] !== it.pack) { inv.packs[it.productId] = it.pack; saved++; }
+      });
+      if (learned || saved) saveInv();
+      return J(200, { ok: true, learned, saved, response: ans.slice(0, 300) });
+    }
+    J(404, { error: 'Не найдено' });
+  } catch (e) { J(400, { error: e.message }); }
+}
+
 
 // ───── Зарплата: ставки, премии, штрафы, авансы, выплаты — общие для всех устройств, хранятся в payroll.json ─────
 // Записи не удаляются физически: «отмена» только помечает запись (del), чтобы осталась история.
@@ -575,6 +948,7 @@ http.createServer(async (req, res) => {
       return res.end(fs.readFileSync(f));
     }
     if (u.pathname.startsWith('/api/payroll')) return payApi(req, u, send);
+    if (u.pathname.startsWith('/api/invoice')) return invoiceApi(req, res, u, send);
     if (u.pathname.startsWith('/api/telegram')) return tgApi(req, res, u, send);
     send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'index.html')));
   } catch (e) { send(500, 'application/json', JSON.stringify({ error: e.message })); }
